@@ -3,6 +3,7 @@ import { useWorkspace } from "@/context"
 import { api, money, localDate } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { ExpenseInputs } from "@/components/expense-inputs"
+import { ExpenseEntryFields } from "@/components/expense-entry-fields"
 import {
   FormDialog,
   DataTable,
@@ -17,6 +18,10 @@ export function BudgetPage() {
   const w = useWorkspace()
   const b = w.budget
   const s = w.dashboard.summary
+  const monthlyExpenses =
+    b?.commitments.toSorted(
+      (left, right) => Number(right.planned) - Number(left.planned)
+    ) ?? []
   const commitmentFields = (c?: Commitment) => [
     { name: "description", label: "Expense name", value: c?.description },
     {
@@ -41,24 +46,28 @@ export function BudgetPage() {
     <>
       <PageTitle
         title="Budget & expenses"
-        description="A clear view of your commitments and the money available for groceries."
+        description="A clear view of your expenses and the money available for groceries."
         action={
           <FormDialog
             title="Create monthly budget"
+            disabled={w.budgets.some((budget) => budget.month === w.month)}
             fields={[
               { name: "month", label: "Month", type: "month", value: w.month },
               {
                 name: "funds",
                 label: "Monthly household funds (NZD)",
-                type: "number",
-                value: "4000",
+                type: "currency",
+                value: "4000.00",
+                step: "100",
                 min: "0",
               },
               {
                 name: "reserve",
                 label: "Reserve (NZD)",
-                type: "number",
+                type: "currency",
+                step: "10",
                 value: w.household.reserveDefault,
+                hint: "A separate buffer kept aside in addition to unpaid expenses.",
                 min: "0",
               },
             ]}
@@ -73,11 +82,15 @@ export function BudgetPage() {
           <div className="metrics">
             <Metric label="Household funds" value={money(s.funds)} />
             <Metric
-              label="Planned commitments"
+              label="Planned expenses"
               value={money(s.planned)}
               note={`Actual recorded: ${money(s.actual)}`}
             />
-            <Metric label="Reserved for later" value={money(s.outstanding)} />
+            <Metric
+              label="Unpaid expenses"
+              value={money(s.outstanding)}
+              note="Planned expenses still to be paid"
+            />
             <Metric
               label="Available for groceries"
               value={money(s.remaining)}
@@ -86,8 +99,8 @@ export function BudgetPage() {
             />
           </div>
           <Panel
-            title="Monthly commitments"
-            note="Actual costs replace the corresponding plan. Unpaid amounts stay reserved."
+            title="Monthly expenses"
+            note="Actual payments and unpaid expenses both count toward this month's costs."
             action={
               <div className="flex flex-wrap gap-2">
                 <FormDialog
@@ -96,15 +109,18 @@ export function BudgetPage() {
                     {
                       name: "funds",
                       label: "Household funds",
-                      type: "number",
+                      type: "currency",
+                      step: "100",
                       value: b.funds,
                       min: "0",
                     },
                     {
                       name: "reserve",
                       label: "Reserve",
-                      type: "number",
+                      type: "currency",
+                      step: "10",
                       value: b.reserve,
+                      hint: "A separate buffer kept aside in addition to unpaid expenses.",
                       min: "0",
                     },
                     {
@@ -127,17 +143,43 @@ export function BudgetPage() {
                 />
                 <FormDialog
                   title="Add expense"
-                  fields={commitmentFields()}
-                  onSubmit={(v) =>
-                    w.act(
+                  fields={[
+                    {
+                      name: "expenseEntry",
+                      label: "Expense entry",
+                      render: <ExpenseEntryFields month={b.month} />,
+                    },
+                  ]}
+                  onSubmit={(v) => {
+                    if (v.entryMode === "reuse") {
+                      const commitmentIds = JSON.parse(
+                        String(v.reuseSelection ?? "[]")
+                      ) as string[]
+                      if (!v.sourceBudgetId || !commitmentIds.length)
+                        throw new Error(
+                          "Choose a previous month and at least one expense."
+                        )
+                      return w.act(
+                        () =>
+                          api(`/budgets/${b.id}/reuse-expenses`, "POST", {
+                            sourceBudgetId: v.sourceBudgetId,
+                            sourceRevision: Number(v.sourceRevision),
+                            commitmentIds,
+                            revision: b.revision,
+                          }),
+                        "Expenses reused"
+                      )
+                    }
+                    return w.act(
                       () =>
                         api(`/budgets/${b.id}/commitments`, "POST", {
                           ...v,
+                          recurring: v.recurring === "on",
                           revision: b.revision,
                         }),
                       "Expense added"
                     )
-                  }
+                  }}
                 />
               </div>
             }
@@ -147,11 +189,11 @@ export function BudgetPage() {
                 "Expense",
                 "Planned",
                 "Actual",
-                "Outstanding",
+                "Unpaid",
                 "Status",
                 "Actions",
               ]}
-              rows={b.commitments.map((c) => [
+              rows={monthlyExpenses.map((c) => [
                 <div>
                   <strong>{c.description}</strong>
                   <p className="text-xs text-muted-foreground capitalize">
@@ -170,7 +212,8 @@ export function BudgetPage() {
                       {
                         name: "amount",
                         label: "Actual payment (NZD)",
-                        type: "number",
+                        type: "currency",
+                        step: "10",
                         value: c.outstanding,
                         min: "0",
                       },
@@ -189,8 +232,9 @@ export function BudgetPage() {
                       },
                       {
                         name: "outstanding",
-                        label: "Amount still unpaid (NZD)",
-                        type: "number",
+                        label: "Unpaid amount after this payment (NZD)",
+                        type: "currency",
+                        step: "10",
                         value: "0",
                         min: "0",
                         hint: "For partial payments, enter what remains to be paid.",
@@ -256,7 +300,7 @@ export function BudgetPage() {
               {[
                 ["Household funds", s.funds],
                 ["Less actual essential costs", s.actual],
-                ["Less unpaid commitments", s.outstanding],
+                ["Less unpaid expenses", s.outstanding],
                 ["Less protected reserve", s.reserve],
                 ["Less confirmed grocery spending", s.grocerySpending],
                 ["Remaining grocery budget", s.remaining],
@@ -271,7 +315,7 @@ export function BudgetPage() {
           {b.commitments.some((c) => c.transactions.length) && (
             <Panel
               title="Actual expense records"
-              note="Corrections require you to review the outstanding commitment again."
+              note="After correcting a payment, review the unpaid expense amount."
             >
               <DataTable
                 columns={["Expense", "Date", "Amount", "Note", "Correction"]}
@@ -287,7 +331,8 @@ export function BudgetPage() {
                         {
                           name: "amount",
                           label: "Corrected amount",
-                          type: "number",
+                          type: "currency",
+                          step: "10",
                           value: t.amount,
                           min: "0",
                         },
@@ -305,8 +350,9 @@ export function BudgetPage() {
                         },
                         {
                           name: "outstanding",
-                          label: "Outstanding commitment after correction",
-                          type: "number",
+                          label: "Unpaid amount after correction (NZD)",
+                          type: "currency",
+                          step: "10",
                           value: c.outstanding,
                           min: "0",
                         },
@@ -341,7 +387,7 @@ export function BudgetPage() {
       ) : (
         <Panel title="Set up this month">
           <div className="p-6 text-muted-foreground">
-            Create a monthly budget to begin recording commitments and grocery
+            Create a monthly budget to begin recording expenses and grocery
             spending.
           </div>
         </Panel>
@@ -423,8 +469,8 @@ export function Reports() {
             </div>
             {r.abovePlan && (
               <p className="mt-3 text-xs text-amber-700">
-                Spending is above plan. Review the remaining commitment and
-                household budget.
+                Spending is above plan. Review your unpaid expenses and monthly
+                budget.
               </p>
             )}
           </div>
@@ -490,8 +536,10 @@ export function SettingsPage() {
               {
                 name: "reserveDefault",
                 label: "Default reserve (NZD)",
-                type: "number",
+                type: "currency",
+                step: "10",
                 value: h.reserveDefault,
+                hint: "Default buffer kept aside when creating a new monthly budget.",
                 min: "0",
               },
               {
@@ -572,7 +620,7 @@ export function OverviewPage() {
         <Metric
           label="Available for groceries"
           value={money(s?.remaining)}
-          note="After commitments, reserve and purchases"
+          note="After expenses, reserve and purchases"
           accent
         />
         <Metric
@@ -635,7 +683,7 @@ export function OverviewPage() {
             <div className="calculation px-0 pb-0">
               {[
                 ["Actual essential costs", s?.actual],
-                ["Unpaid commitments", s?.outstanding],
+                ["Unpaid expenses", s?.outstanding],
                 ["Protected reserve", s?.reserve],
                 ["Grocery purchases", s?.grocerySpending],
                 ["Still available", s?.remaining],

@@ -235,7 +235,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Budget with commitments and transactions */
+        /** Budget with expenses and payments */
         get: operations["get_budgets__id"];
         put?: never;
         post?: never;
@@ -257,6 +257,23 @@ export interface paths {
         get: operations["get_budgets__id_summary"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/budgets/{id}/reuse-expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reuse selected expenses from a previous monthly budget */
+        post: operations["post_budgets__id_reuse_expenses"];
         delete?: never;
         options?: never;
         head?: never;
@@ -290,11 +307,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a commitment without actual transactions */
+        /** Remove an expense without recorded payments */
         delete: operations["delete_commitments__id"];
         options?: never;
         head?: never;
-        /** Update commitment and outstanding reserve */
+        /** Update expense and unpaid amount */
         patch: operations["patch_commitments__id"];
         trace?: never;
     };
@@ -307,7 +324,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record actual cost and remaining commitment */
+        /** Record actual payment and unpaid expense amount */
         post: operations["post_commitments__id_transactions"];
         delete?: never;
         options?: never;
@@ -325,11 +342,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Correct actual cost and review remaining reserve */
+        /** Correct actual payment and review unpaid expense amount */
         delete: operations["delete_expense_transactions__id"];
         options?: never;
         head?: never;
-        /** Correct actual cost and review remaining reserve */
+        /** Correct actual payment and review unpaid expense amount */
         patch: operations["patch_expense_transactions__id"];
         trace?: never;
     };
@@ -1053,6 +1070,7 @@ export interface components {
             reserve: string;
             planned: string;
             actual: string;
+            /** @description Unpaid expenses for the month, separate from the budget reserve. */
             outstanding: string;
             grocerySpending: string;
             plannedGroceryLimit: string;
@@ -1159,7 +1177,7 @@ export interface components {
                 inputAmount: string | null;
                 /** @description Monthly planned amount, including calendar-day conversion for weekly input. */
                 planned: string;
-                /** @description Remaining monthly reserve; never a weekly amount. */
+                /** @description Unpaid monthly expense amount, separate from the budget reserve; never a weekly amount. */
                 outstanding: string;
                 recurring: boolean;
                 /** @enum {string} */
@@ -1193,7 +1211,7 @@ export interface components {
             inputAmount: string | null;
             /** @description Monthly planned amount, including calendar-day conversion for weekly input. */
             planned: string;
-            /** @description Remaining monthly reserve; never a weekly amount. */
+            /** @description Unpaid monthly expense amount, separate from the budget reserve; never a weekly amount. */
             outstanding: string;
             recurring: boolean;
             /** @enum {string} */
@@ -2501,6 +2519,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Summary"];
+                };
+            };
+            /** @description Authentication required or session revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator access or trusted origin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Revision, state or idempotency conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication rate limit reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Database or optional AI unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_budgets__id_reuse_expenses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                    sourceBudgetId: string;
+                    sourceRevision: number;
+                    commitmentIds: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        commitments: components["schemas"]["Commitment"][];
+                        summary: components["schemas"]["Summary"];
+                    };
                 };
             };
             /** @description Authentication required or session revoked */

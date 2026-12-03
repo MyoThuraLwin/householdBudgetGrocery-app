@@ -10,7 +10,8 @@ import { api, money, localDate, quantity } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { InventoryStockInputs } from "@/components/inventory-stock-inputs"
 import { StockQuantityInput } from "@/components/stock-quantity-input"
-import { productCategories } from "@/lib/product-categories"
+import { StockUnitInputs } from "@/components/stock-unit-inputs"
+import { stockCategoryOptions } from "@/lib/product-categories"
 import {
   FormDialog,
   DataTable,
@@ -21,16 +22,8 @@ import {
   type Field,
 } from "@/components/workspace"
 
-const units = options(["kg", "g", "l", "ml", "each"])
 export function InventoryPage() {
   const w = useWorkspace()
-  const categories = options([
-    ...new Set([
-      ...productCategories,
-      ...w.inventory.map((item) => item.category),
-      ...w.products.map((listing) => listing.product.category),
-    ]),
-  ])
   const [filter, setFilter] = useState("all")
   const fields = (i?: InventoryItem): Field[] => [
     { name: "name", label: "Item name", value: i?.name },
@@ -38,10 +31,7 @@ export function InventoryPage() {
       name: "category",
       label: "Category",
       value: i?.category ?? "Pantry",
-      options:
-        i?.category && !categories.some((option) => option.value === i.category)
-          ? [{ value: i.category, label: i.category }, ...categories]
-          : categories,
+      options: stockCategoryOptions(w, i?.category),
     },
     {
       name: "unit",
@@ -203,10 +193,14 @@ export function InventoryPage() {
                   {
                     name: "quantity",
                     label: `Amount to remove (${i.unit})`,
-                    type: "number",
-                    min: "0.000001",
-                    step: "0.000001",
-                    value: "0.25",
+                    render: (
+                      <StockQuantityInput
+                        unit={i.unit}
+                        name="quantity"
+                        label={`Amount to remove (${i.unit})`}
+                        positive
+                      />
+                    ),
                   },
                   {
                     name: "reason",
@@ -285,30 +279,38 @@ export function ListsPage() {
   const list = w.lists.find((l) => l.id === selected) ?? w.lists[0]
   const productOptions = [
     { value: "", label: "Unmatched — choose later" },
-    ...Array.from(
-      new Map(
-        w.products.map((p) => [
-          p.productId,
-          {
-            value: p.productId,
-            label: `${p.product.name} · ${p.product.category}`,
-          },
-        ])
-      ).values()
-    ),
+    ...Array.from(new Map(w.products.map((p) => [p.productId, p])).values())
+      .sort(
+        (a, b) =>
+          a.product.category.localeCompare(b.product.category) ||
+          a.product.name.localeCompare(b.product.name)
+      )
+      .map((p) => ({
+        value: p.productId,
+        label: [p.product.category, p.product.name, p.product.brand]
+          .filter(Boolean)
+          .join(" · "),
+      })),
   ]
   const itemFields = (i?: ListItem): Field[] => [
     { name: "name", label: "Item name", value: i?.name },
-    { name: "category", label: "Category", value: i?.category ?? "Pantry" },
+    {
+      name: "category",
+      label: "Category",
+      value: i?.category ?? "Pantry",
+      options: stockCategoryOptions(w, i?.category),
+    },
     {
       name: "quantity",
       label: "Required quantity",
-      type: "number",
-      min: "0.000001",
-      step: "0.000001",
-      value: i?.quantity ?? "1",
+      render: (
+        <StockUnitInputs
+          initialUnit={i?.unit}
+          initialQuantity={i?.quantity}
+          quantityLabel="Required quantity"
+        />
+      ),
     },
-    { name: "unit", label: "Unit", options: units, value: i?.unit ?? "kg" },
     {
       name: "priority",
       label: "Priority",
@@ -566,7 +568,7 @@ export function ListsPage() {
                   "Source",
                 ]}
                 rows={comparison.candidates.map((c) => [
-                  c.name,
+                  [c.name, c.brand].filter(Boolean).join(" · "),
                   c.storeName,
                   c.packs,
                   `${quantity(c.purchased)} ${c.unit}`,

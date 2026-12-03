@@ -23,7 +23,7 @@ The sidebar provides Overview, Budget and expenses, Kitchen inventory, Shopping 
 npm run check
 ```
 
-`check` runs ESLint and the production TypeScript/Vite build. To refresh the contract types after an API change, run `npm run api:types` with the API checked out in the sibling `api` directory.
+`check` runs ESLint, the frontend regression tests and the production TypeScript/Vite build. Run `npm test` for the frontend tests alone. To refresh the contract types after an API change, run `npm run api:types` with the API checked out in the sibling `api` directory.
 
 `api:types` consumes `../api/openapi.json` and generates `src/lib/api-schema.d.ts`. Generated types are checked in so an isolated app checkout can build. For checkouts in different locations, supply the copied contract path to `openapi-typescript`. There are no imports from backend source or Prisma code.
 
@@ -44,6 +44,10 @@ The production build and TypeScript checks run with `npm run build`. Budget, inv
 Price data is fictional until you import permitted observations. Optional AI features report a configuration message until a backend model and credentials are supplied.
 
 On Products & prices, register a data source, select it and download a CSV or JSON template containing ten fictional multi-store examples. Replace the examples and enter the date each price was checked. The optional stock confirmation applies only to rows without stock details; otherwise they remain unknown. Review the import preview before committing. Category choices include standard categories and those already used by your household's inventory or imported products.
+
+On Budget & expenses, Add expense can reuse selected expenses from a previous month. Weekly amounts are recalculated for the selected month; copied expenses start unpaid and previous payments stay in their original month. Unpaid expenses and the protected budget reserve are separate amounts.
+
+Shopping plans show the latest calculation for each shopping list and budget, with earlier calculations retained in history. Recalculation requires reviewing and approving the latest result; existing purchase drafts and confirmed purchases stay accessible. The assistant shows spending explanations, meal ideas or compatible product alternatives according to the selected action, and reports provider limits without changing household records.
 
 ## Registration, sign-in and administration
 

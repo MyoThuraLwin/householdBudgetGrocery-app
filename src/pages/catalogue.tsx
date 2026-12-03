@@ -5,6 +5,7 @@ import { api, apiAll, money, quantity } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
+import { StoreCostInputs } from "@/components/store-cost-inputs"
 import { productCategories } from "@/lib/product-categories"
 import {
   FormDialog,
@@ -575,43 +576,9 @@ export function StoresPage() {
                 title="Set fulfilment costs"
                 fields={[
                   {
-                    name: "mode",
-                    label: "Fulfilment mode",
-                    options: options(["pickup", "delivery"]),
-                  },
-                  {
-                    name: "minimum",
-                    label: "Minimum merchandise order (NZD)",
-                    type: "number",
-                    min: "0",
-                    value: "0",
-                  },
-                  {
-                    name: "delivery",
-                    label: "Delivery charge (blank = unknown)",
-                    type: "number",
-                    min: "0",
-                    value: "0",
-                    required: false,
-                  },
-                  {
-                    name: "freeThreshold",
-                    label: "Free delivery threshold (optional)",
-                    type: "number",
-                    min: "0",
-                    required: false,
-                  },
-                  {
-                    name: "travel",
-                    label: "Travel cost per visited store (NZD)",
-                    type: "number",
-                    min: "0",
-                    value: "0",
-                  },
-                  {
-                    name: "source",
-                    label: "Rule source or assumption",
-                    value: "User-entered assumption",
+                    name: "costs",
+                    label: "Fulfilment costs",
+                    render: <StoreCostInputs />,
                   },
                 ]}
                 onSubmit={(v) => {
@@ -620,8 +587,11 @@ export function StoresPage() {
                     () =>
                       api(`/stores/${store.id}/fulfilment-rules`, "PUT", {
                         ...v,
-                        delivery: v.delivery || null,
-                        freeThreshold: v.freeThreshold || null,
+                        delivery:
+                          v.mode === "pickup" ? "0" : v.delivery || null,
+                        freeThreshold:
+                          v.mode === "pickup" ? null : v.freeThreshold || null,
+                        travel: v.mode === "delivery" ? "0" : v.travel,
                         revision: old?.revision,
                       }),
                     "Store costs saved"

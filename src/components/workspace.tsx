@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { CurrencyInput } from "@/components/currency-input"
 import { Label } from "@/components/ui/label"
 import {
   Dialog,
@@ -43,6 +44,7 @@ export function FormDialog({
   onSubmit,
   children,
   label = "Save changes",
+  busyLabel = "Saving…",
   disabled = false,
   triggerVariant = "outline",
 }: {
@@ -52,6 +54,7 @@ export function FormDialog({
   onSubmit: (values: FormValues) => Promise<unknown>
   children?: ReactNode
   label?: string
+  busyLabel?: string
   disabled?: boolean
   triggerVariant?: "default" | "outline"
 }) {
@@ -176,6 +179,17 @@ export function FormDialog({
                         className="native-select h-auto py-2"
                         required={field.required !== false}
                       />
+                    ) : field.type === "currency" ? (
+                      <CurrencyInput
+                        id={"field-" + field.name}
+                        name={field.name}
+                        label={field.label}
+                        increment={Number(field.step ?? 10)}
+                        defaultValue={
+                          field.value == null ? "" : String(field.value)
+                        }
+                        required={field.required !== false}
+                      />
                     ) : (
                       <Input
                         id={"field-" + field.name}
@@ -211,7 +225,7 @@ export function FormDialog({
             )}
             <DialogFooter>
               <Button type="submit" disabled={busy}>
-                {busy ? "Saving…" : label}
+                {busy ? busyLabel : label}
               </Button>
             </DialogFooter>
           </form>

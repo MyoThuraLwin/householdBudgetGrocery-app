@@ -1,8 +1,18 @@
-import type { AssistantResult, Purchase, PurchaseLine } from "@/lib/models"
+import type {
+  AssistantResult,
+  Purchase,
+  PurchaseLine,
+  ShoppingPlan,
+} from "@/lib/models"
 import { useRef, useState } from "react"
 import { useWorkspace } from "@/context"
 import { api, money, quantity, localDate } from "@/lib/api"
+import { groupShoppingPlans, planGroupKey } from "@/lib/plan-history"
+import { planWarning } from "@/lib/plan-warnings"
+import { stockCategoryOptions } from "@/lib/product-categories"
 import { Button } from "@/components/ui/button"
+import { StockUnitInputs } from "@/components/stock-unit-inputs"
+import { StockAdjustmentInputs } from "@/components/stock-adjustment-inputs"
 import {
   FormDialog,
   DataTable,
@@ -17,6 +27,7 @@ import {
 export function PlansPage() {
   const w = useWorkspace()
   const [expanded, setExpanded] = useState("")
+  const groups = groupShoppingPlans(w.plans)
   return (
     <>
       <PageTitle
@@ -80,7 +91,7 @@ export function PlansPage() {
               w.act(async () => {
                 if (!w.budget) throw new Error("Create a monthly budget first.")
                 const l = w.lists.find((l) => l.id === v.listId)!
-                const result = await api<{ id: string }>(
+                const result = await api<ShoppingPlan>(
                   "/optimisations",
                   "POST",
                   {
@@ -91,7 +102,7 @@ export function PlansPage() {
                     budgetRevision: w.budget.revision,
                   }
                 )
-                setExpanded(result.id)
+                setExpanded(planGroupKey(result))
                 return result
               }, "Shopping plans calculated")
             }
@@ -106,11 +117,11 @@ export function PlansPage() {
           </div>
         </Panel>
       )}
-      {w.plans.map((p) => (
+      {groups.map(({ key: id, latest: p, history }) => (
         <Panel
-          key={p.id}
+          key={id}
           title={p.listName}
-          note={`${new Date(p.createdAt).toLocaleString("en-NZ")} · ${p.searchComplete ? "Search completed" : "Best known result — search limit reached"} · ${p.runtimeMs} ms`}
+          note={`Budget ${w.budgets.find((b) => b.id === p.budgetId)?.month ?? "—"} · Latest calculation ${new Date(p.createdAt).toLocaleString("en-NZ")} · ${p.searchComplete ? "Search completed" : "Best known result — search limit reached"} · ${p.runtimeMs} ms`}
           action={
             <div className="flex flex-wrap items-center gap-2">
               <Status
@@ -125,9 +136,9 @@ export function PlansPage() {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setExpanded(expanded === p.id ? "" : p.id)}
+                onClick={() => setExpanded(expanded === id ? "" : id)}
               >
-                {expanded === p.id ? "Hide details" : "Review plan"}
+                {expanded === id ? "Hide details" : "Review plan"}
               </Button>
             </div>
           }
@@ -153,13 +164,13 @@ export function PlansPage() {
                   disabled={w.pending}
                   onClick={() =>
                     void w.act(async () => {
-                      const result = await api<{ id: string }>(
+                      await api<{ id: string }>(
                         `/optimisations/${p.id}/recalculate`,
                         "POST",
                         {}
                       )
-                      setExpanded(result.id)
-                    }, "New comparison calculated")
+                      setExpanded(id)
+                    }, "Shopping plan updated")
                   }
                 >
                   Recalculate
@@ -168,7 +179,9 @@ export function PlansPage() {
                   <FormDialog
                     title="Approve shopping plan"
                     description="Approval saves your decision. Spending and inventory change only after confirming the actual purchase."
-                    disabled={!p.best?.withinBudget || p.needsReview}
+                    disabled={
+                      w.pending || !p.best?.withinBudget || p.needsReview
+                    }
                     fields={[
                       {
                         name: "acknowledgeWarnings",
@@ -233,156 +246,219 @@ export function PlansPage() {
               </p>
             )}
           </div>
-          {expanded === p.id && (
-            <div className="border-t">
-              <DataTable
-                columns={[
-                  "Comparison",
-                  "Total payable",
-                  "Stores",
-                  "Coverage",
-                  "Feasibility",
-                ]}
-                rows={(
-                  [
-                    ["Selected store", p.chosen],
-                    ["Cheapest single store", p.single],
-                    ["Item-by-item cheapest", p.itemByItem],
-                    ["Constrained multi-store", p.best],
-                  ] as const
-                ).map(([label, value]) => [
-                  label,
-                  money(value?.total),
-                  value?.storeCount ?? "—",
-                  value?.coverage ?? "—",
-                  value ? (
-                    value.feasible ? (
-                      <Status
-                        value={
-                          value.withinBudget ? "within budget" : "above budget"
-                        }
-                      />
-                    ) : (
-                      value.warnings.join("; ")
-                    )
-                  ) : (
-                    "No feasible plan"
-                  ),
-                ])}
-              />
-              {p.best && (
-                <>
-                  <h3 className="px-5 pt-5 font-semibold">
-                    Recommended allocation
-                  </h3>
-                  <DataTable
-                    columns={[
-                      "Item",
-                      "Store",
-                      "Packs",
-                      "Purchased / excess",
-                      "Cost",
-                      "Observation",
-                    ]}
-                    rows={p.best.allocations.map((a) => [
-                      a.name,
-                      a.storeName,
-                      a.packs,
-                      `${quantity(a.purchased)} ${a.unit} / +${quantity(a.excess)}`,
-                      money(a.cost),
-                      <div className="text-xs">
-                        {new Date(a.observedAt).toLocaleDateString("en-NZ")} ·{" "}
-                        {a.stale ? "Stale" : "Recent"}
-                        <p className="text-muted-foreground">{a.source}</p>
-                      </div>,
-                    ])}
-                  />
-                  <DataTable
-                    columns={[
-                      "Store total",
-                      "Merchandise",
-                      "Delivery",
-                      "Travel",
-                      "Payable",
-                    ]}
-                    rows={p.best.stores.map((s) => [
-                      s.name,
-                      money(s.subtotal),
-                      money(s.delivery),
-                      money(s.travel),
-                      money(s.total),
-                    ])}
-                  />
-                </>
-              )}
-              {p.deferrals.length > 0 && (
-                <div className="space-y-3 p-5">
-                  <h3 className="font-semibold">
-                    Optional deferrals for your review
-                  </h3>
-                  {p.deferrals.map((d, i) => (
-                    <div key={i} className="rounded-xl border p-4 text-sm">
-                      <p>
-                        Postpone:{" "}
-                        <strong>
-                          {d.deferred
-                            .map(
-                              (id: string) =>
-                                p.listItems.find((x) => x.id === id)?.name
-                            )
-                            .join(", ")}
-                        </strong>
-                      </p>
-                      <p className="mt-1 text-muted-foreground">
-                        Reduced basket: {money(d.plan.total)} ·{" "}
-                        {d.plan.withinBudget
-                          ? "Within budget"
-                          : "Still above budget"}
-                        . This is a different basket, not an equivalent-basket
-                        saving.
-                      </p>
-                      <Button
-                        className="mt-3"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => w.navigate("lists")}
-                      >
-                        Review list and apply changes
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <p className="quiet-note m-5">
-                {p.restriction} Delivery and travel assumptions are saved with
-                each result. Historical prices are not presented as current.
+          {expanded === id && <PlanDetails plan={p} />}
+          {history.length > 0 && (
+            <details className="border-t p-5">
+              <summary className="cursor-pointer text-sm font-medium">
+                Calculation history ({history.length} earlier{" "}
+                {history.length === 1 ? "calculation" : "calculations"})
+              </summary>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Earlier calculations are saved for comparison. Review and
+                approve the latest calculation above.
               </p>
-            </div>
+              <div className="mt-4 space-y-3">
+                {history.map((previous) => (
+                  <details key={previous.id} className="rounded-xl border">
+                    <summary className="cursor-pointer p-4 text-sm">
+                      <span className="mr-3 font-medium">
+                        {new Date(previous.createdAt).toLocaleString("en-NZ")}
+                      </span>
+                      <span className="mr-3">
+                        {money(previous.best?.total)}
+                      </span>
+                      <Status value="superseded" />
+                      {previous.purchaseState === "confirmed" && (
+                        <span className="ml-2">
+                          <Status value="purchased" />
+                        </span>
+                      )}
+                      {(previous.previousState ?? previous.state) ===
+                        "approved" && (
+                        <span className="ml-2 text-muted-foreground">
+                          Previously approved
+                        </span>
+                      )}
+                    </summary>
+                    {previous.purchaseId && (
+                      <div className="px-4 pb-4">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => w.navigate("purchases")}
+                        >
+                          {previous.purchaseState === "confirmed"
+                            ? "View purchase"
+                            : "Review existing purchase draft"}
+                        </Button>
+                      </div>
+                    )}
+                    <PlanDetails plan={previous} />
+                  </details>
+                ))}
+              </div>
+            </details>
           )}
         </Panel>
       ))}
     </>
   )
 }
+function PlanDetails({ plan: p }: { plan: ShoppingPlan }) {
+  const w = useWorkspace()
+  return (
+    <div className="border-t">
+      <DataTable
+        columns={[
+          "Comparison",
+          "Total payable",
+          "Stores",
+          "Coverage",
+          "Feasibility",
+        ]}
+        rows={(
+          [
+            ["Selected store", p.chosen],
+            ["Cheapest single store", p.single],
+            ["Item-by-item cheapest", p.itemByItem],
+            ["Constrained multi-store", p.best],
+          ] as const
+        ).map(([label, value]) => [
+          label,
+          money(value?.total),
+          value?.storeCount ?? "—",
+          value?.coverage ?? "—",
+          value ? (
+            value.feasible ? (
+              <Status
+                value={value.withinBudget ? "within budget" : "above budget"}
+              />
+            ) : (
+              <div className="max-w-md min-w-64 text-sm whitespace-normal">
+                <p className="font-medium text-amber-700">Not feasible</p>
+                <ul className="mt-1 list-disc space-y-1 pl-4">
+                  {value.warnings.map((warning, i) => (
+                    <li key={i}>{planWarning(warning, value.stores)}</li>
+                  ))}
+                </ul>
+              </div>
+            )
+          ) : (
+            "No feasible plan"
+          ),
+        ])}
+      />
+      <p className="quiet-note m-5">
+        Item-by-item cheapest selects the lowest item costs across stores. This
+        split may leave a store below its minimum order. Only item costs count
+        toward that minimum; delivery and travel are extra. Review Store costs
+        if a minimum is incorrect, then recalculate. The constrained multi-store
+        comparison checks these requirements.
+      </p>
+      {p.best && (
+        <>
+          <h3 className="px-5 pt-5 font-semibold">Recommended allocation</h3>
+          <DataTable
+            columns={[
+              "Item",
+              "Store",
+              "Packs",
+              "Purchased / excess",
+              "Cost",
+              "Observation",
+            ]}
+            rows={p.best.allocations.map((a) => [
+              a.name,
+              a.storeName,
+              a.packs,
+              `${quantity(a.purchased)} ${a.unit} / +${quantity(a.excess)}`,
+              money(a.cost),
+              <div className="text-xs">
+                {new Date(a.observedAt).toLocaleDateString("en-NZ")} ·{" "}
+                {a.stale ? "Stale" : "Recent"}
+                <p className="text-muted-foreground">{a.source}</p>
+              </div>,
+            ])}
+          />
+          <DataTable
+            columns={[
+              "Store total",
+              "Merchandise",
+              "Delivery",
+              "Travel",
+              "Payable",
+            ]}
+            rows={p.best.stores.map((s) => [
+              s.name,
+              money(s.subtotal),
+              money(s.delivery),
+              money(s.travel),
+              money(s.total),
+            ])}
+          />
+        </>
+      )}
+      {p.deferrals.length > 0 && (
+        <div className="space-y-3 p-5">
+          <h3 className="font-semibold">Optional deferrals for your review</h3>
+          {p.deferrals.map((d, i) => (
+            <div key={i} className="rounded-xl border p-4 text-sm">
+              <p>
+                Postpone:{" "}
+                <strong>
+                  {d.deferred
+                    .map(
+                      (id: string) => p.listItems.find((x) => x.id === id)?.name
+                    )
+                    .join(", ")}
+                </strong>
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                Reduced basket: {money(d.plan.total)} ·{" "}
+                {d.plan.withinBudget ? "Within budget" : "Still above budget"}.
+                This is a different basket, not an equivalent-basket saving.
+              </p>
+              <Button
+                className="mt-3"
+                size="sm"
+                variant="outline"
+                onClick={() => w.navigate("lists")}
+              >
+                Review list and apply changes
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="quiet-note m-5">
+        {p.restriction} Delivery and travel assumptions are saved with each
+        result. Historical prices are not presented as current.
+      </p>
+    </div>
+  )
+}
+
 const lineFields = (
   w: ReturnType<typeof useWorkspace>,
   line?: PurchaseLine
 ): Field[] => [
   { name: "name", label: "Item name", value: line?.name },
-  { name: "category", label: "Category", value: line?.category ?? "Pantry" },
+  {
+    name: "category",
+    label: "Category",
+    value: line?.category ?? "Pantry",
+    options: stockCategoryOptions(w, line?.category),
+  },
   {
     name: "quantity",
     label: "Purchased quantity (not number of packs)",
-    type: "number",
-    min: "0.000001",
-    step: "0.000001",
-    value: line?.quantity ?? "1",
-  },
-  {
-    name: "unit",
-    label: "Unit",
-    options: options(["kg", "g", "l", "ml", "each"]),
-    value: line?.unit ?? "kg",
+    render: (
+      <StockUnitInputs
+        initialUnit={line?.unit}
+        initialQuantity={line?.quantity}
+        quantityLabel="Purchased quantity (not number of packs)"
+      />
+    ),
   },
   {
     name: "lineCost",
@@ -665,31 +741,21 @@ export function PurchasesPage() {
                     {
                       name: "batchId",
                       label: "Purchased batch to reconcile (optional)",
-                      options: [
-                        {
-                          value: "",
-                          label: "No stock change — financial adjustment only",
-                        },
-                        ...w.inventory.flatMap((i) =>
-                          i.batches
-                            .filter((b) =>
-                              p.lines.some((l) => l.id === b.purchaseLineId)
-                            )
-                            .map((b) => ({
-                              value: b.id,
-                              label: `${i.name} · ${quantity(b.quantity)} ${i.unit}`,
-                            }))
-                        ),
-                      ],
-                      required: false,
-                    },
-                    {
-                      name: "stockDelta",
-                      label: "Stock change (negative to remove; optional)",
-                      type: "number",
-                      value: "0",
-                      step: "0.000001",
-                      required: false,
+                      render: (
+                        <StockAdjustmentInputs
+                          batches={w.inventory.flatMap((i) =>
+                            i.batches
+                              .filter((b) =>
+                                p.lines.some((l) => l.id === b.purchaseLineId)
+                              )
+                              .map((b) => ({
+                                id: b.id,
+                                unit: i.unit,
+                                label: `${i.name} · ${quantity(b.quantity)} ${i.unit}`,
+                              }))
+                          )}
+                        />
+                      ),
                     },
                   ]}
                   onSubmit={(v) => {
@@ -755,6 +821,9 @@ export function AssistantPage() {
         </p>
         <FormDialog
           title="Ask your assistant"
+          description="Choose how the assistant can help. Select a shopping list for product alternatives."
+          label="Generate suggestions"
+          busyLabel="Generating suggestions…"
           disabled={!w.budget}
           fields={[
             {
@@ -796,117 +865,151 @@ export function AssistantPage() {
       {result && (
         <>
           <Panel
-            title="Spending context"
-            note="Financial figures below come from application calculations."
+            title={
+              result.action === "spending"
+                ? "Spending context"
+                : result.action === "meals"
+                  ? "Meal ideas"
+                  : "Product alternatives"
+            }
+            note={
+              result.action === "spending"
+                ? "Financial figures below come from application calculations."
+                : result.action === "meals"
+                  ? "Suggestions based on your available inventory."
+                  : "Only compatible products with verified basket savings are shown."
+            }
           >
-            <div className="grid gap-4 p-5 sm:grid-cols-3">
-              <Metric
-                label="Actual essential costs"
-                value={money(result.verifiedBudget.actual)}
-              />
-              <Metric
-                label="Unpaid commitments"
-                value={money(result.verifiedBudget.outstanding)}
-              />
-              <Metric
-                label="Remaining grocery budget"
-                value={money(result.verifiedBudget.remaining)}
-                accent
-              />
-            </div>
-            <p className="px-5 pb-5 text-sm leading-7 whitespace-pre-wrap">
+            {result.action === "spending" && (
+              <div className="grid gap-4 p-5 sm:grid-cols-3">
+                <Metric
+                  label="Actual essential costs"
+                  value={money(result.verifiedBudget.actual)}
+                />
+                <Metric
+                  label="Unpaid expenses"
+                  value={money(result.verifiedBudget.outstanding)}
+                />
+                <Metric
+                  label="Remaining grocery budget"
+                  value={money(result.verifiedBudget.remaining)}
+                  accent
+                />
+              </div>
+            )}
+            <p
+              className={`${result.action === "spending" ? "px-5 pb-5" : "p-5"} text-sm leading-7 whitespace-pre-wrap`}
+            >
               {result.explanation}
             </p>
           </Panel>
-          {result.meals.map((m) => (
-            <Panel
-              key={m.name}
-              title={m.name}
-              note="General meal idea — check ingredient labels, dietary requirements and food condition."
-            >
-              <div className="p-5 text-sm">
-                <p>
-                  <strong>From your kitchen:</strong>{" "}
-                  {m.ingredientIds
-                    .map(
-                      (id: string) => w.inventory.find((i) => i.id === id)?.name
-                    )
-                    .join(", ")}
-                </p>
-                {m.additionalIngredients.length > 0 && (
-                  <p className="mt-2">
-                    <strong>Additional ingredients:</strong>{" "}
-                    {m.additionalIngredients.join(", ")}
+          {result.action === "meals" &&
+            result.meals.map((m) => (
+              <Panel
+                key={m.name}
+                title={m.name}
+                note="General meal idea — check ingredient labels, dietary requirements and food condition."
+              >
+                <div className="p-5 text-sm">
+                  <p>
+                    <strong>From your kitchen:</strong>{" "}
+                    {m.ingredientIds
+                      .map(
+                        (id: string) =>
+                          w.inventory.find((i) => i.id === id)?.name
+                      )
+                      .join(", ")}
                   </p>
-                )}
-                <p className="mt-3 leading-7 whitespace-pre-wrap">{m.steps}</p>
-              </div>
-            </Panel>
-          ))}
-          {result.alternatives.map((a, index) => (
-            <Panel
-              key={index}
-              title={
-                w.products.find((p) => p.productId === a.productId)?.product
-                  .name ?? "Product alternative"
-              }
-              note={a.reason}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3 p-5">
-                <div>
-                  <strong>Calculated saving: {money(a.verifiedSaving)}</strong>
-                  <p className="text-xs text-muted-foreground">
-                    {a.assumption}
+                  {m.additionalIngredients.length > 0 && (
+                    <p className="mt-2">
+                      <strong>Additional ingredients:</strong>{" "}
+                      {m.additionalIngredients.join(", ")}
+                    </p>
+                  )}
+                  <p className="mt-3 leading-7 whitespace-pre-wrap">
+                    {m.steps}
                   </p>
                 </div>
-                <div className="flex gap-2">
-                  <Button
-                    disabled={w.pending}
-                    onClick={() =>
-                      void w.act(async () => {
-                        await api(
-                          `/assistant/suggestions/${result.id}/apply`,
-                          "POST",
-                          {
-                            revision: result.revision,
-                            listRevision: result.listRevision,
-                            alternativeIndex: index,
-                          },
-                          crypto.randomUUID()
-                        )
-                        setResult(null)
-                        w.navigate("lists")
-                      }, "Alternative applied — recalculate your shopping plan")
-                    }
-                  >
-                    Apply to list
-                  </Button>
-                  <Button
-                    variant="outline"
-                    disabled={w.pending}
-                    onClick={() =>
-                      void w.act(
-                        async () =>
-                          setResult(
-                            await api<AssistantResult>(
-                              `/assistant/suggestions/${result.id}/reject`,
+              </Panel>
+            ))}
+          {result.action === "alternatives" &&
+            result.alternatives.map((a, index) => {
+              const item = w.lists
+                .flatMap((list) => list.items)
+                .find((item) => item.id === a.listItemId)
+              const originalProduct =
+                w.products.find(
+                  (product) => product.productId === item?.productId
+                )?.product.name ??
+                item?.name ??
+                "selected list item"
+              const suggestedProduct =
+                w.products.find((product) => product.productId === a.productId)
+                  ?.product.name ?? "suggested product"
+              return (
+                <Panel
+                  key={index}
+                  title={`Replace ${originalProduct} with ${suggestedProduct}`}
+                  note={a.reason}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-5">
+                    <div>
+                      <strong>
+                        Calculated saving: {money(a.verifiedSaving)}
+                      </strong>
+                      <p className="text-xs text-muted-foreground">
+                        {a.assumption}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button
+                        disabled={w.pending}
+                        onClick={() =>
+                          void w.act(async () => {
+                            await api(
+                              `/assistant/suggestions/${result.id}/apply`,
                               "POST",
                               {
                                 revision: result.revision,
+                                listRevision: result.listRevision,
                                 alternativeIndex: index,
-                              }
+                              },
+                              crypto.randomUUID()
                             )
-                          ),
-                        "Suggestion rejected"
-                      )
-                    }
-                  >
-                    Reject
-                  </Button>
-                </div>
-              </div>
-            </Panel>
-          ))}
+                            setResult(null)
+                            w.navigate("lists")
+                          }, "Alternative applied — recalculate your shopping plan")
+                        }
+                      >
+                        Apply to list
+                      </Button>
+                      <Button
+                        variant="outline"
+                        disabled={w.pending}
+                        onClick={() =>
+                          void w.act(
+                            async () =>
+                              setResult(
+                                await api<AssistantResult>(
+                                  `/assistant/suggestions/${result.id}/reject`,
+                                  "POST",
+                                  {
+                                    revision: result.revision,
+                                    alternativeIndex: index,
+                                  }
+                                )
+                              ),
+                            "Suggestion rejected"
+                          )
+                        }
+                      >
+                        Reject
+                      </Button>
+                    </div>
+                  </div>
+                </Panel>
+              )
+            })}
         </>
       )}
       <p className="quiet-note">

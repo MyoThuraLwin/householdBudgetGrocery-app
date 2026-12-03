@@ -8,12 +8,16 @@ export function StockQuantityInput({
   label,
   initialValue,
   positive = false,
+  allowNegative = false,
+  required = true,
 }: {
   unit: string
   name: string
   label: string
   initialValue?: string
   positive?: boolean
+  allowNegative?: boolean
+  required?: boolean
 }) {
   const id = useId()
   const places = unit === "kg" || unit === "l" ? 2 : 0
@@ -21,8 +25,14 @@ export function StockQuantityInput({
   const [value, setValue] = useState(() =>
     Number(initialValue ?? startingValue).toFixed(places)
   )
-  const increment = places === 2 ? 0.1 : 1
-  const minimum = positive ? (places === 2 ? 0.01 : 1) : 0
+  const increment = places === 2 ? 0.1 : unit === "g" || unit === "ml" ? 10 : 1
+  const minimum = allowNegative
+    ? undefined
+    : positive
+      ? places === 2
+        ? 0.01
+        : 1
+      : 0
 
   function changeQuantity(direction: number) {
     // Work in hundredths so repeated arrow presses do not accumulate float errors.
@@ -31,7 +41,9 @@ export function StockQuantityInput({
       (Math.round(Number(value) * scale) +
         direction * Math.round(increment * scale)) /
       scale
-    setValue(Math.max(minimum, next).toFixed(places))
+    setValue(
+      (minimum === undefined ? next : Math.max(minimum, next)).toFixed(places)
+    )
   }
 
   return (
@@ -43,7 +55,7 @@ export function StockQuantityInput({
           name={name}
           type="number"
           min={minimum}
-          // Allow any two-decimal value while the arrows move by 0.10.
+          // Manual precision is independent of the larger arrow increment.
           step={places === 2 ? "0.01" : "1"}
           value={value}
           onChange={(event) => setValue(event.target.value)}
@@ -59,7 +71,7 @@ export function StockQuantityInput({
             }
           }}
           className="[appearance:textfield] pr-10 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-          required
+          required={required}
         />
         <div className="absolute inset-y-1 right-3 flex flex-col">
           {[

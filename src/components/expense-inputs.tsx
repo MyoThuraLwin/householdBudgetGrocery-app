@@ -1,5 +1,5 @@
 import { useId, useState } from "react"
-import { Input } from "@/components/ui/input"
+import { CurrencyInput } from "@/components/currency-input"
 import { Label } from "@/components/ui/label"
 import { money } from "@/lib/api"
 import { monthlyExpensePreview } from "@/lib/expense-amount"
@@ -17,11 +17,15 @@ export function ExpenseInputs({
     c?.category ?? "accommodation"
   )
   const [frequency, setFrequency] = useState<string>(c?.frequency ?? "monthly")
-  const [monthlyAmount, setMonthlyAmount] = useState(String(c?.planned ?? "0"))
-  const [weeklyAmount, setWeeklyAmount] = useState(
-    c?.frequency === "weekly" ? String(c.inputAmount) : ""
+  const [monthlyAmount, setMonthlyAmount] = useState(
+    Number(c?.planned ?? 0).toFixed(2)
   )
-  const [outstanding, setOutstanding] = useState(String(c?.outstanding ?? "0"))
+  const [weeklyAmount, setWeeklyAmount] = useState(
+    c?.frequency === "weekly" ? Number(c.inputAmount).toFixed(2) : ""
+  )
+  const [outstanding, setOutstanding] = useState(
+    Number(c?.outstanding ?? 0).toFixed(2)
+  )
   const [outstandingEdited, setOutstandingEdited] = useState(false)
   const [settlement, setSettlement] = useState<string>(
     c?.settlement ?? "unpaid"
@@ -32,7 +36,7 @@ export function ExpenseInputs({
   const changedPlan = planned !== null && Number(planned) !== Number(c?.planned)
   const remaining =
     settlement === "settled"
-      ? "0"
+      ? "0.00"
       : !outstandingEdited && changedPlan
         ? Math.max(0, Number(planned) - Number(c?.actualTotal ?? 0)).toFixed(2)
         : outstanding
@@ -85,18 +89,15 @@ export function ExpenseInputs({
         <Label htmlFor={`${id}-amount`}>
           {weekly ? "Weekly" : "Monthly"} amount (NZD)
         </Label>
-        <Input
+        <CurrencyInput
           id={`${id}-amount`}
           name="inputAmount"
-          type="number"
-          min="0"
-          step="0.01"
+          label={`${weekly ? "Weekly" : "Monthly"} amount`}
+          increment={10}
           required
           value={inputAmount}
-          onChange={(e) =>
-            weekly
-              ? setWeeklyAmount(e.target.value)
-              : setMonthlyAmount(e.target.value)
+          onValueChange={(value) =>
+            weekly ? setWeeklyAmount(value) : setMonthlyAmount(value)
           }
           aria-describedby={`${id}-preview`}
         />
@@ -116,27 +117,6 @@ export function ExpenseInputs({
       {c && (
         <>
           <div className="space-y-1.5">
-            <Label htmlFor={`${id}-outstanding`}>
-              Outstanding monthly amount (NZD)
-            </Label>
-            <Input
-              id={`${id}-outstanding`}
-              name="outstanding"
-              type="number"
-              min="0"
-              step="0.01"
-              required
-              value={remaining}
-              onChange={(e) => {
-                setOutstanding(e.target.value)
-                setOutstandingEdited(true)
-              }}
-            />
-            <p className="text-xs text-muted-foreground">
-              Review the monthly amount still unpaid after changing your plan.
-            </p>
-          </div>
-          <div className="space-y-1.5">
             <Label htmlFor={`${id}-settlement`}>Settlement</Label>
             <select
               id={`${id}-settlement`}
@@ -151,6 +131,26 @@ export function ExpenseInputs({
                 </option>
               ))}
             </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`${id}-outstanding`}>
+              Unpaid monthly amount (NZD)
+            </Label>
+            <CurrencyInput
+              id={`${id}-outstanding`}
+              name="outstanding"
+              label="Unpaid monthly amount"
+              increment={10}
+              required
+              value={remaining}
+              onValueChange={(value) => {
+                setOutstanding(value)
+                setOutstandingEdited(true)
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              Review the monthly amount still unpaid after changing your plan.
+            </p>
           </div>
         </>
       )}

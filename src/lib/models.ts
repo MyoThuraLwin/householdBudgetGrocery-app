@@ -73,6 +73,7 @@ export interface ImportPreview {
 }
 export interface Candidate {
   name: string
+  brand?: string
   storeName: string
   packs: number
   purchased: string
@@ -94,6 +95,7 @@ export interface PlanComparison {
   warnings: string[]
   allocations: Candidate[]
   stores: {
+    storeId: string
     name: string
     subtotal: string
     delivery: string
@@ -103,6 +105,8 @@ export interface PlanComparison {
 }
 export interface ShoppingPlan {
   id: string
+  listId: string
+  budgetId: string
   revision: number
   listName: string
   createdAt: string
@@ -112,6 +116,8 @@ export interface ShoppingPlan {
   purchaseId?: string
   needsReview: boolean
   state: string
+  previousState?: string
+  supersededBy?: string
   availableBudget: string
   missing: string[]
   best: PlanComparison | null
@@ -186,6 +192,7 @@ export interface AdminSummary {
 }
 export interface AssistantResult {
   id: string
+  action: "spending" | "meals" | "alternatives"
   revision: number
   listRevision: number
   verifiedBudget: components["schemas"]["Summary"]
@@ -197,6 +204,7 @@ export interface AssistantResult {
     steps: string
   }[]
   alternatives: {
+    listItemId: string
     productId: string
     reason: string
     verifiedSaving: string
