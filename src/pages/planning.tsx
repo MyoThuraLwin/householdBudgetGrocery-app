@@ -802,6 +802,9 @@ export function PurchasesPage() {
     </>
   )
 }
+// Enable again when spending explanations are ready to be shown.
+const showSpendingOption = false
+
 export function AssistantPage() {
   const w = useWorkspace()
   const [result, setResult] = useState<AssistantResult | null>(null)
@@ -830,7 +833,14 @@ export function AssistantPage() {
               name: "action",
               label: "How can I help?",
               options: [
-                { value: "spending", label: "Explain my household spending" },
+                ...(showSpendingOption
+                  ? [
+                      {
+                        value: "spending",
+                        label: "Explain my household spending",
+                      },
+                    ]
+                  : []),
                 { value: "meals", label: "Meal ideas from my inventory" },
                 {
                   value: "alternatives",
